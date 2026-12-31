@@ -36,6 +36,13 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   })
 }
 
+function buildExportFilename(prefix: string, extension: string): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  return `${prefix}-${stamp}.${extension}`
+}
+
 function getInitialTomatoStyle(): TomatoArtStyleId {
   if (typeof window === 'undefined') return DEFAULT_TOMATO_STYLE
   try {
@@ -155,7 +162,7 @@ export default function App() {
         artStyle,
         setExportProgress,
       )
-      triggerDownload(blob, 'TomaTomate.gif')
+      triggerDownload(blob, buildExportFilename('TomaTomate', 'gif'))
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Não foi possível gerar o GIF.',
@@ -180,7 +187,7 @@ export default function App() {
         artStyle,
         setExportProgress,
       )
-      triggerDownload(blob, 'TomaTomate.webm')
+      triggerDownload(blob, buildExportFilename('TomaTomate', 'webm'))
     } catch (err) {
       setError(
         err instanceof Error
@@ -206,7 +213,7 @@ export default function App() {
         artStyle,
         setExportProgress,
       )
-      triggerDownload(blob, 'tomatomate-sticker.webp')
+      triggerDownload(blob, buildExportFilename('TomaTomate-sticker', 'webp'))
     } catch (err) {
       setError(
         err instanceof Error
