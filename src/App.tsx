@@ -1,0 +1,244 @@
+import { useCallback, useState } from 'react'
+import { AlertCircle } from 'lucide-react'
+import { UploadZone } from './components/UploadZone'
+import { ResultPlayer } from './components/ResultPlayer'
+import { ActionBar } from './components/ActionBar'
+import { useBooAudio } from './hooks/useBooAudio'
+import { createSamplePhotoDataUrl } from './engine/samplePhoto'
+import {
+  exportAnimatedGif,
+  exportWebmVideo,
+  triggerDownload,
+  type ExportFormat,
+} from './engine/exporter'
+
+interface LoadedPhoto {
+  image: HTMLImageElement
+  name: string
+  objectUrl?: string
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Não foi possível ler esta imagem.'))
+    img.src = src
+  })
+}
+
+export default function App() {
+  const [photo, setPhoto] = useState<LoadedPhoto | null>(null)
+  const [isLoadingPhoto, setIsLoadingPhoto] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [seed, setSeed] = useState(() => 42)
+  const [restartToken, setRestartToken] = useState(0)
+
+  const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(
+    null,
+  )
+  const [exportProgress, setExportProgress] = useState(0)
+
+  const audio = useBooAudio(photo !== null)
+
+  const clearCurrentPhoto = useCallback(() => {
+    setPhoto((prev) => {
+      if (prev?.objectUrl) {
+        URL.revokeObjectURL(prev.objectUrl)
+      }
+      return null
+    })
+    setError(null)
+    setExportingFormat(null)
+    setExportProgress(0)
+  }, [])
+
+  const handleFileSelected = useCallback(async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setError('Selecione um arquivo de imagem válido (PNG, JPG ou WebP).')
+      return
+    }
+
+    setError(null)
+    setIsLoadingPhoto(true)
+    const objectUrl = URL.createObjectURL(file)
+
+    try {
+      const image = await loadImageElement(objectUrl)
+      setPhoto((prev) => {
+        if (prev?.objectUrl) URL.revokeObjectURL(prev.objectUrl)
+        return {
+          image,
+          name: file.name.replace(/\.[^/.]+$/, '') || 'vaia-de-tomate',
+          objectUrl,
+        }
+      })
+      setSeed(Math.floor(Math.random() * 100_000) + 1)
+      setRestartToken((n) => n + 1)
+    } catch (err) {
+      URL.revokeObjectURL(objectUrl)
+      setError(
+        err instanceof Error ? err.message : 'Erro ao carregar a imagem.',
+      )
+    } finally {
+      setIsLoadingPhoto(false)
+    }
+  }, [])
+
+  const handleUseSample = useCallback(async () => {
+    setError(null)
+    setIsLoadingPhoto(true)
+
+    try {
+      const dataUrl = createSamplePhotoDataUrl()
+      const image = await loadImageElement(dataUrl)
+      setPhoto((prev) => {
+        if (prev?.objectUrl) URL.revokeObjectURL(prev.objectUrl)
+        return { image, name: 'exemplo-vaia-de-tomate' }
+      })
+      setSeed(42)
+      setRestartToken((n) => n + 1)
+    } catch {
+      setError('Não foi possível gerar a foto de exemplo.')
+    } finally {
+      setIsLoadingPhoto(false)
+    }
+  }, [])
+
+  const handleRestart = useCallback(() => {
+    setRestartToken((n) => n + 1)
+    audio.restart()
+  }, [audio])
+
+  const handleDownloadGif = useCallback(async () => {
+    if (!photo || exportingFormat) return
+    setError(null)
+    setExportingFormat('gif')
+    setExportProgress(0)
+
+    try {
+      const blob = await exportAnimatedGif(photo.image, seed, setExportProgress)
+      triggerDownload(blob, `${photo.name}-vaia.gif`)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível gerar o GIF.',
+      )
+    } finally {
+      setExportingFormat(null)
+      setExportProgress(0)
+    }
+  }, [photo, seed, exportingFormat])
+
+  const handleDownloadWebm = useCallback(async () => {
+    if (!photo || exportingFormat) return
+    setError(null)
+    setExportingFormat('webm')
+    setExportProgress(0)
+
+    try {
+      const blob = await exportWebmVideo(
+        photo.image,
+        seed,
+        !audio.isMuted,
+        setExportProgress,
+      )
+      triggerDownload(blob, `${photo.name}-vaia.webm`)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível exportar o vídeo.',
+      )
+    } finally {
+      setExportingFormat(null)
+      setExportProgress(0)
+    }
+  }, [photo, seed, exportingFormat, audio.isMuted])
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="inline-block h-2.5 w-2.5 rounded-full bg-accent"
+              aria-hidden
+            />
+            <span className="text-base font-semibold tracking-tight text-foreground">
+              Vaia de Tomate
+            </span>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            100% no navegador
+          </span>
+        </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 py-8 sm:px-6 sm:py-12">
+        {!photo ? (
+          <div className="space-y-8">
+            <div className="space-y-2">
+              <h1 className="text-2xl font-semibold leading-tight tracking-tight text-foreground sm:text-3xl">
+                Jogue tomates em qualquer foto.
+              </h1>
+              <p className="max-w-[58ch] text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Envie uma imagem e receba na hora um loop animado com tomates
+                esmagados e som de vaia — pronto para assistir ou baixar.
+              </p>
+            </div>
+
+            <UploadZone
+              onFileSelected={handleFileSelected}
+              onUseSample={handleUseSample}
+              isLoading={isLoadingPhoto}
+              error={error}
+            />
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <ResultPlayer
+              image={photo.image}
+              seed={seed}
+              restartToken={restartToken}
+              isMuted={audio.isMuted}
+              isAutoplayBlocked={audio.isAutoplayBlocked}
+              exportingFormat={exportingFormat}
+              exportProgress={exportProgress}
+              onUnlockAudio={() => void audio.unlockAndPlay()}
+            />
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-accent/30 bg-accent-subtle px-4 py-3 text-sm text-accent"
+              >
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <ActionBar
+              isMuted={audio.isMuted}
+              exportingFormat={exportingFormat}
+              onDownloadGif={() => void handleDownloadGif()}
+              onDownloadWebm={() => void handleDownloadWebm()}
+              onRestart={handleRestart}
+              onToggleMute={audio.toggleMute}
+              onChangePhoto={clearCurrentPhoto}
+            />
+          </div>
+        )}
+      </main>
+
+      <footer className="border-t border-border">
+        <div className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-4 text-xs text-muted-foreground sm:px-6">
+          <span>Nenhuma foto é enviada para servidores.</span>
+          <span className="tabular-nums">GIF · WebM</span>
+        </div>
+      </footer>
+    </div>
+  )
+}
