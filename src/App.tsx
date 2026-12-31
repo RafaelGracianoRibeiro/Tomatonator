@@ -9,6 +9,7 @@ import { useBooAudio } from './hooks/useBooAudio'
 import { useTheme } from './hooks/useTheme'
 import {
   exportAnimatedGif,
+  exportStickerWebp,
   exportWebmVideo,
   triggerDownload,
   type ExportFormat,
@@ -192,6 +193,32 @@ export default function App() {
     }
   }, [photo, seed, artStyle, exportingFormat, includeAudioInVideo])
 
+  const handleDownloadSticker = useCallback(async () => {
+    if (!photo || exportingFormat) return
+    setError(null)
+    setExportingFormat('webp')
+    setExportProgress(0)
+
+    try {
+      const blob = await exportStickerWebp(
+        photo.image,
+        seed,
+        artStyle,
+        setExportProgress,
+      )
+      triggerDownload(blob, 'tomatomate-sticker.webp')
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar a figurinha WebP.',
+      )
+    } finally {
+      setExportingFormat(null)
+      setExportProgress(0)
+    }
+  }, [photo, seed, artStyle, exportingFormat])
+
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground transition-colors duration-150">
       <header className="bg-surface">
@@ -289,6 +316,7 @@ export default function App() {
               exportingFormat={exportingFormat}
               onDownloadGif={() => void handleDownloadGif()}
               onDownloadWebm={() => void handleDownloadWebm()}
+              onDownloadSticker={() => void handleDownloadSticker()}
               onToggleIncludeAudioInVideo={() =>
                 setIncludeAudioInVideo((prev) => !prev)
               }
@@ -304,7 +332,7 @@ export default function App() {
         <div className="neon-divider" aria-hidden="true" />
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-4 text-xs text-muted-foreground sm:px-6">
           <span>Nenhuma foto é enviada para servidores.</span>
-          <span className="tabular-nums">GIF · WebM</span>
+          <span className="tabular-nums">GIF · WebM · WebP</span>
         </div>
       </footer>
     </div>

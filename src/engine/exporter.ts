@@ -6,7 +6,7 @@ import {
 } from './tomatoAnimation'
 import { DEFAULT_TOMATO_STYLE, type TomatoArtStyleId } from './tomatoStyles'
 
-export type ExportFormat = 'gif' | 'webm'
+export type ExportFormat = 'gif' | 'webm' | 'webp'
 
 export async function exportAnimatedGif(
   image: HTMLImageElement,
@@ -111,7 +111,7 @@ async function createBooAudioTrack(
     (window as unknown as { webkitAudioContext: typeof AudioContext })
       .webkitAudioContext
   if (!AudioCtx) {
-    return { track: null, cleanup: () => {} }
+    return { track: null, cleanup: () => { } }
   }
 
   const audioCtx = new AudioCtx()
@@ -188,7 +188,7 @@ export async function exportWebmVideo(
   renderTomatoFrame(ctx, image, width, height, 0, seed, style)
 
   const videoStream = canvas.captureStream(30)
-  let audioCleanup = () => {}
+  let audioCleanup = () => { }
   let hasAudioTrack = false
 
   const stopAllTracks = () => {
@@ -215,15 +215,15 @@ export async function exportWebmVideo(
     // as Chromium's MediaRecorder can stall on stop() waiting for an absent audio track.
     const mimeCandidates = hasAudioTrack
       ? [
-          'video/webm;codecs=vp9,opus',
-          'video/webm;codecs=vp8,opus',
-          'video/webm',
-        ]
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+      ]
       : [
-          'video/webm;codecs=vp9',
-          'video/webm;codecs=vp8',
-          'video/webm',
-        ]
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+      ]
 
     const mimeType =
       mimeCandidates.find((type) => MediaRecorder.isTypeSupported(type)) ?? ''
@@ -408,4 +408,300 @@ export function triggerDownload(blob: Blob, filename: string): void {
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp Sticker (512x512 Animated WebP with static WebP fallback)
+// ---------------------------------------------------------------------------
+
+const STICKER_SIZE = 512
+const WHATSAPP_ANIMATED_MAX_BYTES = 500 * 1024
+const WHATSAPP_STATIC_MAX_BYTES = 100 * 1024
+
+function readFourCC(bytes: Uint8Array, offset: number): string {
+  return String.fromCharCode(
+    bytes[offset],
+    bytes[offset + 1],
+    bytes[offset + 2],
+    bytes[offset + 3],
+  )
+}
+
+function writeFourCC(target: Uint8Array, offset: number, fourCC: string): void {
+  for (let i = 0; i < 4; i++) {
+    target[offset + i] = fourCC.charCodeAt(i)
+  }
+}
+
+function writeUint16LE(target: Uint8Array, offset: number, value: number): void {
+  target[offset] = value & 0xff
+  target[offset + 1] = (value >>> 8) & 0xff
+}
+
+function writeUint24LE(target: Uint8Array, offset: number, value: number): void {
+  target[offset] = value & 0xff
+  target[offset + 1] = (value >>> 8) & 0xff
+  target[offset + 2] = (value >>> 16) & 0xff
+}
+
+function writeUint32LE(target: Uint8Array, offset: number, value: number): void {
+  target[offset] = value & 0xff
+  target[offset + 1] = (value >>> 8) & 0xff
+  target[offset + 2] = (value >>> 16) & 0xff
+  target[offset + 3] = (value >>> 24) & 0xff
+}
+
+function readUint32LE(bytes: Uint8Array, offset: number): number {
+  return (
+    (bytes[offset] |
+      (bytes[offset + 1] << 8) |
+      (bytes[offset + 2] << 16) |
+      (bytes[offset + 3] << 24)) >>>
+    0
+  )
+}
+
+interface ExtractedWebpFrame {
+  payload: Uint8Array
+  hasAlpha: boolean
+}
+
+function extractWebpFrameChunks(bytes: Uint8Array): ExtractedWebpFrame | null {
+  if (bytes.length < 12) return null
+  if (readFourCC(bytes, 0) !== 'RIFF' || readFourCC(bytes, 8) !== 'WEBP') {
+    return null
+  }
+
+  const keptChunks: Uint8Array[] = []
+  let hasAlpha = false
+  let hasImageData = false
+  let offset = 12
+
+  while (offset + 8 <= bytes.length) {
+    const fourCC = readFourCC(bytes, offset)
+    const chunkSize = readUint32LE(bytes, offset + 4)
+    const paddedSize = chunkSize + (chunkSize % 2)
+    const chunkEnd = offset + 8 + paddedSize
+    if (chunkEnd > bytes.length) break
+
+    if (fourCC === 'ALPH') {
+      hasAlpha = true
+      keptChunks.push(bytes.subarray(offset, chunkEnd))
+    } else if (fourCC === 'VP8 ' || fourCC === 'VP8L') {
+      if (fourCC === 'VP8L') hasAlpha = true
+      hasImageData = true
+      keptChunks.push(bytes.subarray(offset, chunkEnd))
+    }
+
+    offset = chunkEnd
+  }
+
+  if (!hasImageData) return null
+
+  const totalLen = keptChunks.reduce((sum, c) => sum + c.length, 0)
+  const payload = new Uint8Array(totalLen)
+  let pos = 0
+  for (const chunk of keptChunks) {
+    payload.set(chunk, pos)
+    pos += chunk.length
+  }
+
+  return { payload, hasAlpha }
+}
+
+function muxAnimatedWebp(
+  frames: ExtractedWebpFrame[],
+  width: number,
+  height: number,
+  frameDelayMs: number,
+): Uint8Array {
+  const hasAlpha = frames.some((f) => f.hasAlpha)
+
+  // RIFF header (12) + VP8X (18) + ANIM (14) + ANMF chunks (8 + 16 + payload)
+  const anmfTotalBytes = frames.reduce(
+    (sum, f) => sum + 8 + 16 + f.payload.length + (f.payload.length % 2),
+    0,
+  )
+  const fileSize = 12 + 18 + 14 + anmfTotalBytes
+  const out = new Uint8Array(fileSize)
+
+  // RIFF container header
+  writeFourCC(out, 0, 'RIFF')
+  writeUint32LE(out, 4, fileSize - 8)
+  writeFourCC(out, 8, 'WEBP')
+
+  // VP8X extended header chunk
+  let pos = 12
+  writeFourCC(out, pos, 'VP8X')
+  writeUint32LE(out, pos + 4, 10)
+  out[pos + 8] = 0x02 | (hasAlpha ? 0x10 : 0x00) // Animation + optional Alpha
+  out[pos + 9] = 0
+  out[pos + 10] = 0
+  out[pos + 11] = 0
+  writeUint24LE(out, pos + 12, width - 1)
+  writeUint24LE(out, pos + 15, height - 1)
+  pos += 18
+
+  // ANIM global animation chunk (transparent bg, infinite loop)
+  writeFourCC(out, pos, 'ANIM')
+  writeUint32LE(out, pos + 4, 6)
+  out[pos + 8] = 0
+  out[pos + 9] = 0
+  out[pos + 10] = 0
+  out[pos + 11] = 0
+  writeUint16LE(out, pos + 12, 0) // loop count 0 = infinite
+  pos += 14
+
+  // ANMF frame chunks
+  for (const frame of frames) {
+    const anmfPayloadSize = 16 + frame.payload.length
+    writeFourCC(out, pos, 'ANMF')
+    writeUint32LE(out, pos + 4, anmfPayloadSize)
+    writeUint24LE(out, pos + 8, 0) // Frame X / 2
+    writeUint24LE(out, pos + 11, 0) // Frame Y / 2
+    writeUint24LE(out, pos + 14, width - 1)
+    writeUint24LE(out, pos + 17, height - 1)
+    writeUint24LE(out, pos + 20, frameDelayMs)
+    out[pos + 23] = 0x02 // blending=1 (do not blend), disposal=0
+    out.set(frame.payload, pos + 24)
+    pos += 8 + anmfPayloadSize + (anmfPayloadSize % 2)
+  }
+
+  return out
+}
+
+function canvasToWebpBlob(
+  canvas: HTMLCanvasElement,
+  quality: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob && blob.type === 'image/webp') {
+          resolve(blob)
+        } else {
+          resolve(null)
+        }
+      },
+      'image/webp',
+      quality,
+    )
+  })
+}
+
+export async function exportStickerWebp(
+  image: HTMLImageElement,
+  seed: number,
+  style: TomatoArtStyleId = DEFAULT_TOMATO_STYLE,
+  onProgress?: (progress: number) => void,
+): Promise<Blob> {
+  // Fit image inside 512x512 preserving aspect ratio (transparent padding, zero distortion)
+  const { width: drawW, height: drawH } = computeCanvasDimensions(
+    image.naturalWidth,
+    image.naturalHeight,
+    STICKER_SIZE,
+  )
+  const offsetX = Math.round((STICKER_SIZE - drawW) / 2)
+  const offsetY = Math.round((STICKER_SIZE - drawH) / 2)
+
+  const photoCanvas = document.createElement('canvas')
+  photoCanvas.width = drawW
+  photoCanvas.height = drawH
+  const photoCtx = photoCanvas.getContext('2d')
+
+  const stickerCanvas = document.createElement('canvas')
+  stickerCanvas.width = STICKER_SIZE
+  stickerCanvas.height = STICKER_SIZE
+  const stickerCtx = stickerCanvas.getContext('2d')
+
+  if (!photoCtx || !stickerCtx) {
+    throw new Error(
+      'Não foi possível inicializar o canvas para gerar a figurinha WebP.',
+    )
+  }
+
+  const drawFrameAt = (elapsedMs: number) => {
+    renderTomatoFrame(photoCtx, image, drawW, drawH, elapsedMs, seed, style)
+    stickerCtx.clearRect(0, 0, STICKER_SIZE, STICKER_SIZE)
+    stickerCtx.drawImage(photoCanvas, offsetX, offsetY, drawW, drawH)
+  }
+
+  // Probe WebP support in the current browser
+  drawFrameAt(2650)
+  const probeBlob = await canvasToWebpBlob(stickerCanvas, 0.8)
+  if (!probeBlob) {
+    throw new Error(
+      'Seu navegador não suporta exportação de figurinhas no formato WebP.',
+    )
+  }
+
+  // 1. Try animated WebP (512x512, <= 500 KB WhatsApp animated sticker limit)
+  const fps = 8
+  const frameDelayMs = Math.round(1000 / fps)
+  const totalFrames = Math.ceil(LOOP_DURATION_MS / frameDelayMs)
+  const qualitySteps = [0.65, 0.45, 0.3]
+
+  for (let pass = 0; pass < qualitySteps.length; pass++) {
+    const quality = qualitySteps[pass]
+    const extractedFrames: ExtractedWebpFrame[] = []
+    let canMux = true
+
+    for (let f = 0; f < totalFrames; f++) {
+      drawFrameAt(f * frameDelayMs)
+      const frameBlob = await canvasToWebpBlob(stickerCanvas, quality)
+      if (!frameBlob) {
+        canMux = false
+        break
+      }
+      const bytes = new Uint8Array(await frameBlob.arrayBuffer())
+      const extracted = extractWebpFrameChunks(bytes)
+      if (!extracted) {
+        canMux = false
+        break
+      }
+      extractedFrames.push(extracted)
+
+      if (onProgress) {
+        const passWeight = pass === 0 ? 0.85 : 0.1
+        const passBase = pass === 0 ? 0 : 0.85 + (pass - 1) * 0.05
+        onProgress(
+          Math.min(0.96, passBase + ((f + 1) / totalFrames) * passWeight),
+        )
+      }
+
+      if (f % 4 === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+    }
+
+    if (!canMux) break
+
+    const muxed = muxAnimatedWebp(
+      extractedFrames,
+      STICKER_SIZE,
+      STICKER_SIZE,
+      frameDelayMs,
+    )
+    if (muxed.byteLength <= WHATSAPP_ANIMATED_MAX_BYTES) {
+      onProgress?.(1)
+      return new Blob([muxed.slice().buffer], { type: 'image/webp' })
+    }
+  }
+
+  // 2. Clean fallback to static 512x512 WebP (peak splat frame, <= 100 KB target)
+  drawFrameAt(2650)
+  const staticQualities = [0.86, 0.72, 0.56, 0.42, 0.28]
+  let bestBlob: Blob = probeBlob
+
+  for (const q of staticQualities) {
+    const candidate = await canvasToWebpBlob(stickerCanvas, q)
+    if (!candidate) continue
+    bestBlob = candidate
+    if (candidate.size <= WHATSAPP_STATIC_MAX_BYTES) {
+      break
+    }
+  }
+
+  onProgress?.(1)
+  return bestBlob
 }

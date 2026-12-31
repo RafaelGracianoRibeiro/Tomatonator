@@ -159,9 +159,11 @@ export function ResultPlayer({
             <p className="text-sm font-medium text-foreground">
               {exportingFormat === 'gif'
                 ? 'Gerando GIF animado...'
-                : includeAudioInVideo
-                  ? 'Gravando vídeo com vaia...'
-                  : 'Gravando vídeo...'}
+                : exportingFormat === 'webp'
+                  ? 'Gerando figurinha WebP...'
+                  : includeAudioInVideo
+                    ? 'Gravando vídeo com vaia...'
+                    : 'Gravando vídeo...'}
             </p>
             <p className="mt-1 text-xs tabular-nums text-muted-foreground">
               {exportPct}%

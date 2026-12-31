@@ -3,6 +3,7 @@ import {
   Film,
   ImagePlus,
   RotateCcw,
+  Sticker,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -15,6 +16,7 @@ interface ActionBarProps {
   exportingFormat: ExportFormat | null
   onDownloadGif: () => void
   onDownloadWebm: () => void
+  onDownloadSticker: () => void
   onToggleIncludeAudioInVideo: () => void
   onRestart: () => void
   onToggleMute: () => void
@@ -27,6 +29,7 @@ export function ActionBar({
   exportingFormat,
   onDownloadGif,
   onDownloadWebm,
+  onDownloadSticker,
   onToggleIncludeAudioInVideo,
   onRestart,
   onToggleMute,
@@ -45,14 +48,14 @@ export function ActionBar({
       aria-label="Ações"
       className="space-y-3 border-t border-border pt-4"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <button
             type="button"
             disabled={isBusy}
             onClick={onDownloadGif}
             className={cn(
-              'inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-foreground transition-colors duration-150',
+              'col-span-2 inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-foreground transition-colors duration-150 sm:col-span-1',
               'hover:bg-accent-hover active:bg-accent-hover/90 disabled:pointer-events-none disabled:opacity-50',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background',
             )}
@@ -70,9 +73,23 @@ export function ActionBar({
             <Film className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
             Baixar vídeo
           </button>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onDownloadSticker}
+            title="Exportar figurinha 512×512 para WhatsApp (sem áudio — o WhatsApp não suporta som em figurinhas)"
+            className={secondaryBtn}
+          >
+            <Sticker
+              className="h-4 w-4 shrink-0 text-muted-foreground"
+              strokeWidth={1.6}
+            />
+            <span className="truncate">Figurinha (WebP)</span>
+          </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             disabled={isBusy}
@@ -113,16 +130,21 @@ export function ActionBar({
         </div>
       </div>
 
-      <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground">
-        <input
-          type="checkbox"
-          checked={includeAudioInVideo}
-          disabled={isBusy}
-          onChange={onToggleIncludeAudioInVideo}
-          className="h-3.5 w-3.5 rounded border border-border-strong accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        />
-        <span>Incluir som de vaia ao baixar vídeo (WebM)</span>
-      </label>
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+        <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground">
+          <input
+            type="checkbox"
+            checked={includeAudioInVideo}
+            disabled={isBusy}
+            onChange={onToggleIncludeAudioInVideo}
+            className="h-3.5 w-3.5 rounded border border-border-strong accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          />
+          <span>Incluir som de vaia ao baixar vídeo (WebM)</span>
+        </label>
+        <span className="text-xs text-muted-foreground">
+          Figurinha 512×512 · WhatsApp não suporta áudio
+        </span>
+      </div>
     </div>
   )
 }
