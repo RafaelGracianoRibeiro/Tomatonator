@@ -60,8 +60,8 @@ export function ActionBar({
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background',
             )}
           >
-            <Download className="h-4 w-4" strokeWidth={1.75} />
-            Baixar GIF
+            <Download className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            <span className="truncate">Baixar GIF</span>
           </button>
 
           <button
@@ -70,8 +70,11 @@ export function ActionBar({
             onClick={onDownloadWebm}
             className={secondaryBtn}
           >
-            <Film className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
-            Baixar vídeo
+            <Film
+              className="h-4 w-4 shrink-0 text-muted-foreground"
+              strokeWidth={1.6}
+            />
+            <span className="truncate">Baixar vídeo</span>
           </button>
 
           <button

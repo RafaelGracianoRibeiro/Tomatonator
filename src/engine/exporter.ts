@@ -173,13 +173,21 @@ export async function exportWebmVideo(
   const { width, height } = computeCanvasDimensions(
     image.naturalWidth,
     image.naturalHeight,
-    720,
+    1080,
   )
 
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  const ctx = canvas.getContext('2d')
+  let ctx: CanvasRenderingContext2D | null = null
+  try {
+    ctx = canvas.getContext('2d', { alpha: false, colorSpace: 'srgb' })
+  } catch {
+    ctx = null
+  }
+  if (!ctx) {
+    ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d')
+  }
   if (!ctx) {
     throw new Error('Não foi possível inicializar o canvas para gravar o vídeo.')
   }
@@ -214,24 +222,32 @@ export async function exportWebmVideo(
     // Important: never request an opus audio codec when recording a video-only stream,
     // as Chromium's MediaRecorder can stall on stop() waiting for an absent audio track.
     const mimeCandidates = hasAudioTrack
-      ? [
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp8,opus',
-        'video/webm',
-      ]
-      : [
-        'video/webm;codecs=vp9',
-        'video/webm;codecs=vp8',
-        'video/webm',
-      ]
+      ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+      : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
 
     const mimeType =
       mimeCandidates.find((type) => MediaRecorder.isTypeSupported(type)) ?? ''
 
-    const recorder = new MediaRecorder(
-      videoStream,
-      mimeType ? { mimeType, videoBitsPerSecond: 2_500_000 } : undefined,
+    // Scale bitrate (6–10 Mbps) with frame area to preserve original brightness & color fidelity
+    const pixelRatio = (width * height) / (720 * 720)
+    const videoBitsPerSecond = Math.round(
+      Math.min(10_000_000, Math.max(6_000_000, pixelRatio * 7_500_000)),
     )
+
+    let recorder: MediaRecorder
+    try {
+      recorder = new MediaRecorder(
+        videoStream,
+        mimeType
+          ? { mimeType, videoBitsPerSecond }
+          : { videoBitsPerSecond },
+      )
+    } catch {
+      recorder = new MediaRecorder(
+        videoStream,
+        mimeType ? { mimeType } : undefined,
+      )
+    }
 
     const chunks: BlobPart[] = []
 
@@ -641,130 +657,130 @@ export async function exportStickerWebp(
   stickerCanvas.height = STICKER_SIZE
   const stickerCtx = stickerCanvas.getContext('2d')
 
-    if (!croppedPhotoCtx || !workCtx || !stickerCtx) {
-      throw new Error(
-        'Não foi possível inicializar o canvas para gerar a figurinha WebP.',
-      )
-    }
+  if (!croppedPhotoCtx || !workCtx || !stickerCtx) {
+    throw new Error(
+      'Não foi possível inicializar o canvas para gerar a figurinha WebP.',
+    )
+  }
 
-    croppedPhotoCtx.imageSmoothingEnabled = true
-    croppedPhotoCtx.clearRect(0, 0, STICKER_SIZE, STICKER_SIZE)
-    croppedPhotoCtx.drawImage(
-      image,
-      sourceX,
-      sourceY,
-      sourceSide,
-      sourceSide,
-      0,
-      0,
+  croppedPhotoCtx.imageSmoothingEnabled = true
+  croppedPhotoCtx.clearRect(0, 0, STICKER_SIZE, STICKER_SIZE)
+  croppedPhotoCtx.drawImage(
+    image,
+    sourceX,
+    sourceY,
+    sourceSide,
+    sourceSide,
+    0,
+    0,
+    STICKER_SIZE,
+    STICKER_SIZE,
+  )
+
+  const drawFrameAt = (elapsedMs: number) => {
+    renderTomatoFrame(
+      workCtx,
+      croppedPhotoCanvas,
       STICKER_SIZE,
       STICKER_SIZE,
+      elapsedMs,
+      seed,
+      style,
     )
 
-    const drawFrameAt = (elapsedMs: number) => {
-      renderTomatoFrame(
-        workCtx,
-        croppedPhotoCanvas,
-        STICKER_SIZE,
-        STICKER_SIZE,
-        elapsedMs,
-        seed,
-        style,
-      )
+    // Clean transparent 512x512 canvas with subtle rounded sticker corners
+    stickerCtx.clearRect(0, 0, STICKER_SIZE, STICKER_SIZE)
+    stickerCtx.save()
+    traceRoundedRect(
+      stickerCtx,
+      0,
+      0,
+      STICKER_SIZE,
+      STICKER_SIZE,
+      STICKER_CORNER_RADIUS,
+    )
+    stickerCtx.clip()
+    stickerCtx.imageSmoothingEnabled = style !== 'pixel'
+    stickerCtx.drawImage(workCanvas, 0, 0, STICKER_SIZE, STICKER_SIZE)
+    stickerCtx.restore()
+  }
 
-      // Clean transparent 512x512 canvas with subtle rounded sticker corners
-      stickerCtx.clearRect(0, 0, STICKER_SIZE, STICKER_SIZE)
-      stickerCtx.save()
-      traceRoundedRect(
-        stickerCtx,
-        0,
-        0,
-        STICKER_SIZE,
-        STICKER_SIZE,
-        STICKER_CORNER_RADIUS,
-      )
-      stickerCtx.clip()
-      stickerCtx.imageSmoothingEnabled = style !== 'pixel'
-      stickerCtx.drawImage(workCanvas, 0, 0, STICKER_SIZE, STICKER_SIZE)
-      stickerCtx.restore()
-    }
+  // Probe WebP support in the current browser
+  drawFrameAt(2650)
+  const probeBlob = await canvasToWebpBlob(stickerCanvas, 0.8)
+  if (!probeBlob) {
+    throw new Error(
+      'Seu navegador não suporta exportação de figurinhas no formato WebP.',
+    )
+  }
 
-    // Probe WebP support in the current browser
-    drawFrameAt(2650)
-    const probeBlob = await canvasToWebpBlob(stickerCanvas, 0.8)
-    if (!probeBlob) {
-      throw new Error(
-        'Seu navegador não suporta exportação de figurinhas no formato WebP.',
-      )
-    }
+  // 1. Try animated WebP (512x512, <= 500 KB WhatsApp animated sticker limit)
+  const fps = 8
+  const frameDelayMs = Math.round(1000 / fps)
+  const totalFrames = Math.ceil(LOOP_DURATION_MS / frameDelayMs)
+  const qualitySteps = [0.65, 0.45, 0.3]
 
-    // 1. Try animated WebP (512x512, <= 500 KB WhatsApp animated sticker limit)
-    const fps = 8
-    const frameDelayMs = Math.round(1000 / fps)
-    const totalFrames = Math.ceil(LOOP_DURATION_MS / frameDelayMs)
-    const qualitySteps = [0.65, 0.45, 0.3]
+  for (let pass = 0; pass < qualitySteps.length; pass++) {
+    const quality = qualitySteps[pass]
+    const extractedFrames: ExtractedWebpFrame[] = []
+    let canMux = true
 
-    for (let pass = 0; pass < qualitySteps.length; pass++) {
-      const quality = qualitySteps[pass]
-      const extractedFrames: ExtractedWebpFrame[] = []
-      let canMux = true
-
-      for (let f = 0; f < totalFrames; f++) {
-        drawFrameAt(f * frameDelayMs)
-        const frameBlob = await canvasToWebpBlob(stickerCanvas, quality)
-        if (!frameBlob) {
-          canMux = false
-          break
-        }
-        const bytes = new Uint8Array(await frameBlob.arrayBuffer())
-        const extracted = extractWebpFrameChunks(bytes)
-        if (!extracted) {
-          canMux = false
-          break
-        }
-        extractedFrames.push(extracted)
-
-        if (onProgress) {
-          const passWeight = pass === 0 ? 0.85 : 0.1
-          const passBase = pass === 0 ? 0 : 0.85 + (pass - 1) * 0.05
-          onProgress(
-            Math.min(0.96, passBase + ((f + 1) / totalFrames) * passWeight),
-          )
-        }
-
-        if (f % 4 === 0) {
-          await new Promise((resolve) => setTimeout(resolve, 0))
-        }
-      }
-
-      if (!canMux) break
-
-      const muxed = muxAnimatedWebp(
-        extractedFrames,
-        STICKER_SIZE,
-        STICKER_SIZE,
-        frameDelayMs,
-      )
-      if (muxed.byteLength <= WHATSAPP_ANIMATED_MAX_BYTES) {
-        onProgress?.(1)
-        return new Blob([muxed.slice().buffer], { type: 'image/webp' })
-      }
-    }
-
-    // 2. Clean fallback to static 512x512 WebP (peak splat frame, <= 100 KB target)
-    drawFrameAt(2650)
-    const staticQualities = [0.86, 0.72, 0.56, 0.42, 0.28]
-    let bestBlob: Blob = probeBlob
-
-    for (const q of staticQualities) {
-      const candidate = await canvasToWebpBlob(stickerCanvas, q)
-      if (!candidate) continue
-      bestBlob = candidate
-      if (candidate.size <= WHATSAPP_STATIC_MAX_BYTES) {
+    for (let f = 0; f < totalFrames; f++) {
+      drawFrameAt(f * frameDelayMs)
+      const frameBlob = await canvasToWebpBlob(stickerCanvas, quality)
+      if (!frameBlob) {
+        canMux = false
         break
       }
+      const bytes = new Uint8Array(await frameBlob.arrayBuffer())
+      const extracted = extractWebpFrameChunks(bytes)
+      if (!extracted) {
+        canMux = false
+        break
+      }
+      extractedFrames.push(extracted)
+
+      if (onProgress) {
+        const passWeight = pass === 0 ? 0.85 : 0.1
+        const passBase = pass === 0 ? 0 : 0.85 + (pass - 1) * 0.05
+        onProgress(
+          Math.min(0.96, passBase + ((f + 1) / totalFrames) * passWeight),
+        )
+      }
+
+      if (f % 4 === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
     }
 
-    onProgress?.(1)
-    return bestBlob
+    if (!canMux) break
+
+    const muxed = muxAnimatedWebp(
+      extractedFrames,
+      STICKER_SIZE,
+      STICKER_SIZE,
+      frameDelayMs,
+    )
+    if (muxed.byteLength <= WHATSAPP_ANIMATED_MAX_BYTES) {
+      onProgress?.(1)
+      return new Blob([muxed.slice().buffer], { type: 'image/webp' })
+    }
   }
+
+  // 2. Clean fallback to static 512x512 WebP (peak splat frame, <= 100 KB target)
+  drawFrameAt(2650)
+  const staticQualities = [0.86, 0.72, 0.56, 0.42, 0.28]
+  let bestBlob: Blob = probeBlob
+
+  for (const q of staticQualities) {
+    const candidate = await canvasToWebpBlob(stickerCanvas, q)
+    if (!candidate) continue
+    bestBlob = candidate
+    if (candidate.size <= WHATSAPP_STATIC_MAX_BYTES) {
+      break
+    }
+  }
+
+  onProgress?.(1)
+  return bestBlob
+}

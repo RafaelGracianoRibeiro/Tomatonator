@@ -155,12 +155,18 @@ export function renderTomatoFrame(
 
   ctx.save()
   ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
   ctx.clearRect(0, 0, width, height)
-  ctx.fillStyle = '#09090b'
-  ctx.fillRect(0, 0, width, height)
 
-  // Draw base user photo (slightly overscanned during micro-shake so edges never show)
-  ctx.drawImage(image, shakeX - 2, shakeY - 2, width + 4, height + 4)
+  // Draw base user photo edge-to-edge with dynamic overscan so micro-shake never reveals dark borders
+  const overscan = Math.ceil(Math.max(Math.abs(shakeX), Math.abs(shakeY))) + 2
+  ctx.drawImage(
+    image,
+    shakeX - overscan,
+    shakeY - overscan,
+    width + overscan * 2,
+    height + overscan * 2,
+  )
 
   // 1. Draw all landed splats first (oldest to newest)
   for (const ev of events) {
