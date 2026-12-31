@@ -11,7 +11,7 @@ export interface UseBooAudioResult {
   stop: () => void
 }
 
-const AUDIO_URL = '/audio/vaia.mp3'
+const AUDIO_URL = '/audio/vaias.mp3'
 
 interface SynthNodes {
   ctx: AudioContext
@@ -60,7 +60,7 @@ function createCrowdBooCycle(ctx: AudioContext, master: GainNode) {
 }
 
 export function useBooAudio(active: boolean): UseBooAudioResult {
-  const [isMuted, setIsMuted] = useState(false)
+  const [isMuted, setIsMuted] = useState(true)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isAutoplayBlocked, setIsAutoplayBlocked] = useState(false)
   const [audioSource, setAudioSource] = useState<'file' | 'synth'>('file')
@@ -68,7 +68,7 @@ export function useBooAudio(active: boolean): UseBooAudioResult {
   const audioElRef = useRef<HTMLAudioElement | null>(null)
   const synthRef = useRef<SynthNodes | null>(null)
   const fileUnavailableRef = useRef(false)
-  const isMutedRef = useRef(false)
+  const isMutedRef = useRef(true)
 
   const stopSynth = useCallback(() => {
     const s = synthRef.current
@@ -139,7 +139,7 @@ export function useBooAudio(active: boolean): UseBooAudioResult {
   }, [stopSynth])
 
   const play = useCallback(async () => {
-    if (!active) return
+    if (!active || isMutedRef.current) return
 
     if (!fileUnavailableRef.current) {
       let audio = audioElRef.current
@@ -177,7 +177,7 @@ export function useBooAudio(active: boolean): UseBooAudioResult {
   }, [active, startSynth])
 
   useEffect(() => {
-    if (active) {
+    if (active && !isMutedRef.current) {
       void play()
     } else {
       stopAll()
@@ -190,18 +190,24 @@ export function useBooAudio(active: boolean): UseBooAudioResult {
   }, [active, play, stopAll])
 
   const toggleMute = useCallback(() => {
-    setIsMuted((prev) => {
-      const next = !prev
-      isMutedRef.current = next
-      if (audioElRef.current) {
-        audioElRef.current.muted = next
-      }
-      if (synthRef.current) {
-        synthRef.current.master.gain.value = next ? 0 : 0.85
-      }
-      return next
-    })
-  }, [])
+    const next = !isMutedRef.current
+    isMutedRef.current = next
+    setIsMuted(next)
+
+    if (audioElRef.current) {
+      audioElRef.current.muted = next
+    }
+    if (synthRef.current) {
+      synthRef.current.master.gain.value = next ? 0 : 0.85
+    }
+
+    if (next) {
+      stopAll()
+      setIsAutoplayBlocked(false)
+    } else if (active) {
+      void play()
+    }
+  }, [active, play, stopAll])
 
   const unlockAndPlay = useCallback(async () => {
     if (isMutedRef.current) {
@@ -212,7 +218,7 @@ export function useBooAudio(active: boolean): UseBooAudioResult {
   }, [play])
 
   const restart = useCallback(() => {
-    if (!active) return
+    if (!active || isMutedRef.current) return
     if (audioElRef.current && !fileUnavailableRef.current) {
       audioElRef.current.currentTime = 0
       if (!isPlaying) {

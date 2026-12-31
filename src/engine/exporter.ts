@@ -4,12 +4,14 @@ import {
   computeCanvasDimensions,
   renderTomatoFrame,
 } from './tomatoAnimation'
+import { DEFAULT_TOMATO_STYLE, type TomatoArtStyleId } from './tomatoStyles'
 
 export type ExportFormat = 'gif' | 'webm'
 
 export async function exportAnimatedGif(
   image: HTMLImageElement,
   seed: number,
+  style: TomatoArtStyleId = DEFAULT_TOMATO_STYLE,
   onProgress?: (progress: number) => void,
 ): Promise<Blob> {
   const { width, height } = computeCanvasDimensions(
@@ -34,7 +36,7 @@ export async function exportAnimatedGif(
 
   for (let frame = 0; frame < totalFrames; frame++) {
     const elapsedMs = frame * frameDelayMs
-    renderTomatoFrame(ctx, image, width, height, elapsedMs, seed)
+    renderTomatoFrame(ctx, image, width, height, elapsedMs, seed, style)
 
     const { data } = ctx.getImageData(0, 0, width, height)
     const palette = quantize(data, 256)
@@ -113,11 +115,19 @@ async function createBooAudioTrack(
   }
 
   const audioCtx = new AudioCtx()
+  if (audioCtx.state === 'suspended') {
+    try {
+      await audioCtx.resume()
+    } catch {
+      // continue even if resume is restricted
+    }
+  }
   const dest = audioCtx.createMediaStreamDestination()
-  const durationSec = durationMs / 1000
+  // Keep audio slightly longer than LOOP_DURATION_MS so the track never ends before recorder.stop()
+  const durationSec = (durationMs + 500) / 1000
 
   try {
-    const res = await fetch('/audio/vaia.mp3')
+    const res = await fetch('/audio/vaias.mp3')
     if (res.ok) {
       const arrayBuf = await res.arrayBuffer()
       if (arrayBuf.byteLength > 256) {
@@ -153,6 +163,7 @@ export async function exportWebmVideo(
   image: HTMLImageElement,
   seed: number,
   includeAudio: boolean,
+  style: TomatoArtStyleId = DEFAULT_TOMATO_STYLE,
   onProgress?: (progress: number) => void,
 ): Promise<Blob> {
   if (typeof MediaRecorder === 'undefined') {
@@ -173,67 +184,219 @@ export async function exportWebmVideo(
     throw new Error('Não foi possível inicializar o canvas para gravar o vídeo.')
   }
 
+  // Render first frame before captureStream so the video track has immediate pixel data
+  renderTomatoFrame(ctx, image, width, height, 0, seed, style)
+
   const videoStream = canvas.captureStream(30)
   let audioCleanup = () => {}
+  let hasAudioTrack = false
 
-  if (includeAudio) {
-    const audio = await createBooAudioTrack(LOOP_DURATION_MS)
-    audioCleanup = audio.cleanup
-    if (audio.track) {
-      videoStream.addTrack(audio.track)
-    }
+  const stopAllTracks = () => {
+    videoStream.getTracks().forEach((track) => {
+      try {
+        track.stop()
+      } catch {
+        // ignore already stopped tracks
+      }
+    })
   }
 
-  const mimeCandidates = [
-    'video/webm;codecs=vp9,opus',
-    'video/webm;codecs=vp8,opus',
-    'video/webm',
-  ]
-  const mimeType =
-    mimeCandidates.find((type) => MediaRecorder.isTypeSupported(type)) ?? ''
-
-  const recorder = new MediaRecorder(
-    videoStream,
-    mimeType ? { mimeType, videoBitsPerSecond: 2_500_000 } : undefined,
-  )
-
-  const chunks: BlobPart[] = []
-  recorder.ondataavailable = (ev) => {
-    if (ev.data.size > 0) chunks.push(ev.data)
-  }
-
-  return new Promise<Blob>((resolve, reject) => {
-    recorder.onerror = () => {
-      audioCleanup()
-      reject(new Error('Falha ao gravar o vídeo WebM.'))
-    }
-
-    recorder.onstop = () => {
-      audioCleanup()
-      videoStream.getTracks().forEach((t) => t.stop())
-      onProgress?.(1)
-      resolve(new Blob(chunks, { type: mimeType || 'video/webm' }))
-    }
-
-    recorder.start(100)
-    const startTime = performance.now()
-
-    const tick = (now: number) => {
-      const elapsed = now - startTime
-      renderTomatoFrame(ctx, image, width, height, elapsed, seed)
-      onProgress?.(Math.min(0.98, elapsed / LOOP_DURATION_MS))
-
-      if (elapsed < LOOP_DURATION_MS) {
-        requestAnimationFrame(tick)
-      } else {
-        if (recorder.state !== 'inactive') {
-          recorder.stop()
-        }
+  try {
+    if (includeAudio) {
+      const audio = await createBooAudioTrack(LOOP_DURATION_MS)
+      audioCleanup = audio.cleanup
+      if (audio.track) {
+        videoStream.addTrack(audio.track)
+        hasAudioTrack = true
       }
     }
 
-    requestAnimationFrame(tick)
-  })
+    // Important: never request an opus audio codec when recording a video-only stream,
+    // as Chromium's MediaRecorder can stall on stop() waiting for an absent audio track.
+    const mimeCandidates = hasAudioTrack
+      ? [
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm',
+        ]
+      : [
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm',
+        ]
+
+    const mimeType =
+      mimeCandidates.find((type) => MediaRecorder.isTypeSupported(type)) ?? ''
+
+    const recorder = new MediaRecorder(
+      videoStream,
+      mimeType ? { mimeType, videoBitsPerSecond: 2_500_000 } : undefined,
+    )
+
+    const chunks: BlobPart[] = []
+
+    return await new Promise<Blob>((resolve, reject) => {
+      let settled = false
+      let stopping = false
+      let rafId = 0
+      let durationTimerId: number | null = null
+      let trackNudgeTimerId: number | null = null
+      let safetyTimeoutId: number | null = null
+
+      const cleanup = () => {
+        if (rafId) {
+          cancelAnimationFrame(rafId)
+          rafId = 0
+        }
+        if (durationTimerId !== null) {
+          window.clearTimeout(durationTimerId)
+          durationTimerId = null
+        }
+        if (trackNudgeTimerId !== null) {
+          window.clearTimeout(trackNudgeTimerId)
+          trackNudgeTimerId = null
+        }
+        if (safetyTimeoutId !== null) {
+          window.clearTimeout(safetyTimeoutId)
+          safetyTimeoutId = null
+        }
+        recorder.ondataavailable = null
+        recorder.onstop = null
+        recorder.onerror = null
+        stopAllTracks()
+        audioCleanup()
+      }
+
+      const settleResolve = (blob: Blob) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        onProgress?.(1)
+        resolve(blob)
+      }
+
+      const settleReject = (err: Error) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(err)
+      }
+
+      const finishRecording = () => {
+        if (stopping || settled) return
+        stopping = true
+
+        if (rafId) {
+          cancelAnimationFrame(rafId)
+          rafId = 0
+        }
+        if (durationTimerId !== null) {
+          window.clearTimeout(durationTimerId)
+          durationTimerId = null
+        }
+
+        // Push one final frame so the encoder flushes cleanly
+        renderTomatoFrame(ctx, image, width, height, LOOP_DURATION_MS, seed, style)
+        onProgress?.(0.99)
+
+        try {
+          if (recorder.state === 'recording') {
+            try {
+              recorder.requestData()
+            } catch {
+              // some implementations reject requestData right before stop
+            }
+            recorder.stop()
+          } else if (recorder.state === 'inactive') {
+            if (chunks.length > 0) {
+              settleResolve(new Blob(chunks, { type: mimeType || 'video/webm' }))
+            } else {
+              settleReject(new Error('Nenhum dado de vídeo foi capturado.'))
+            }
+            return
+          }
+        } catch {
+          settleReject(new Error('Não foi possível finalizar a gravação do vídeo.'))
+          return
+        }
+
+        // Nudge EOF on tracks if onstop hasn't fired quickly
+        trackNudgeTimerId = window.setTimeout(() => {
+          if (!settled) {
+            stopAllTracks()
+          }
+        }, 250)
+
+        // Hard safety timeout so the UI never hangs indefinitely at 98%/99%
+        safetyTimeoutId = window.setTimeout(() => {
+          if (settled) return
+          if (chunks.length > 0) {
+            settleResolve(new Blob(chunks, { type: mimeType || 'video/webm' }))
+          } else {
+            settleReject(
+              new Error(
+                'A gravação do vídeo demorou mais do que o esperado. Tente novamente.',
+              ),
+            )
+          }
+        }, 3500)
+      }
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          chunks.push(ev.data)
+        }
+      }
+
+      recorder.onerror = () => {
+        settleReject(new Error('Falha ao gravar o vídeo WebM.'))
+      }
+
+      recorder.onstop = () => {
+        if (chunks.length === 0) {
+          settleReject(
+            new Error('Não foi possível capturar os quadros do vídeo WebM.'),
+          )
+          return
+        }
+        settleResolve(new Blob(chunks, { type: mimeType || 'video/webm' }))
+      }
+
+      try {
+        // 250ms timeslice ensures periodic dataavailable flushes without excessive overhead
+        recorder.start(250)
+      } catch {
+        settleReject(new Error('Não foi possível iniciar a gravação de vídeo WebM.'))
+        return
+      }
+
+      const startTime = performance.now()
+
+      // Deterministic wall-clock stop guard (works even if rAF is throttled in background tabs)
+      durationTimerId = window.setTimeout(() => {
+        finishRecording()
+      }, LOOP_DURATION_MS + 60)
+
+      const tick = (now: number) => {
+        if (stopping || settled) return
+        const elapsed = now - startTime
+        renderTomatoFrame(ctx, image, width, height, elapsed, seed, style)
+        onProgress?.(Math.min(0.98, elapsed / LOOP_DURATION_MS))
+
+        if (elapsed < LOOP_DURATION_MS) {
+          rafId = requestAnimationFrame(tick)
+        } else {
+          finishRecording()
+        }
+      }
+
+      rafId = requestAnimationFrame(tick)
+    })
+  } catch (err) {
+    stopAllTracks()
+    audioCleanup()
+    throw err
+  }
 }
 
 export function triggerDownload(blob: Blob, filename: string): void {
@@ -244,5 +407,5 @@ export function triggerDownload(blob: Blob, filename: string): void {
   document.body.appendChild(link)
   link.click()
   link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

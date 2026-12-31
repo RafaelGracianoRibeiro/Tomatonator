@@ -11,9 +11,11 @@ import { cn } from '../lib/cn'
 
 interface ActionBarProps {
   isMuted: boolean
+  includeAudioInVideo: boolean
   exportingFormat: ExportFormat | null
   onDownloadGif: () => void
   onDownloadWebm: () => void
+  onToggleIncludeAudioInVideo: () => void
   onRestart: () => void
   onToggleMute: () => void
   onChangePhoto: () => void
@@ -21,9 +23,11 @@ interface ActionBarProps {
 
 export function ActionBar({
   isMuted,
+  includeAudioInVideo,
   exportingFormat,
   onDownloadGif,
   onDownloadWebm,
+  onToggleIncludeAudioInVideo,
   onRestart,
   onToggleMute,
   onChangePhoto,
@@ -39,73 +43,86 @@ export function ActionBar({
   return (
     <div
       aria-label="Ações"
-      className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between"
+      className="space-y-3 border-t border-border pt-4"
     >
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={onDownloadGif}
-          className={cn(
-            'inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-foreground transition-colors duration-150',
-            'hover:bg-accent-hover active:bg-accent-hover/90 disabled:pointer-events-none disabled:opacity-50',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-          )}
-        >
-          <Download className="h-4 w-4" strokeWidth={1.75} />
-          Baixar GIF
-        </button>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onDownloadGif}
+            className={cn(
+              'inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-foreground transition-colors duration-150',
+              'hover:bg-accent-hover active:bg-accent-hover/90 disabled:pointer-events-none disabled:opacity-50',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+            )}
+          >
+            <Download className="h-4 w-4" strokeWidth={1.75} />
+            Baixar GIF
+          </button>
 
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={onDownloadWebm}
-          className={secondaryBtn}
-        >
-          <Film className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
-          Baixar vídeo
-        </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onDownloadWebm}
+            className={secondaryBtn}
+          >
+            <Film className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+            Baixar vídeo
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onRestart}
+            className={secondaryBtn}
+            title="Reiniciar animação"
+          >
+            <RotateCcw className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+            <span>Reiniciar</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onToggleMute}
+            className={secondaryBtn}
+            aria-pressed={!isMuted}
+            title={isMuted ? 'Ativar som de vaia na prévia' : 'Desligar som de vaia na prévia'}
+          >
+            {isMuted ? (
+              <VolumeX className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+            ) : (
+              <Volume2 className="h-4 w-4 text-accent" strokeWidth={1.6} />
+            )}
+            <span>{isMuted ? 'Vaia off' : 'Vaia on'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onChangePhoto}
+            className={secondaryBtn}
+            title="Trocar foto"
+          >
+            <ImagePlus className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+            <span className="truncate">Trocar</span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
-        <button
-          type="button"
+      <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground">
+        <input
+          type="checkbox"
+          checked={includeAudioInVideo}
           disabled={isBusy}
-          onClick={onRestart}
-          className={secondaryBtn}
-          title="Reiniciar animação"
-        >
-          <RotateCcw className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
-          <span>Reiniciar</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={onToggleMute}
-          className={secondaryBtn}
-          aria-pressed={isMuted}
-          title={isMuted ? 'Ativar som' : 'Silenciar som'}
-        >
-          {isMuted ? (
-            <VolumeX className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
-          ) : (
-            <Volume2 className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
-          )}
-          <span>{isMuted ? 'Mudo' : 'Som'}</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={onChangePhoto}
-          className={secondaryBtn}
-          title="Trocar foto"
-        >
-          <ImagePlus className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
-          <span className="truncate">Trocar</span>
-        </button>
-      </div>
+          onChange={onToggleIncludeAudioInVideo}
+          className="h-3.5 w-3.5 rounded border border-border-strong accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        />
+        <span>Incluir som de vaia ao baixar vídeo (WebM)</span>
+      </label>
     </div>
   )
 }

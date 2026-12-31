@@ -116,7 +116,7 @@ export function UploadZone({
 
       <div className="flex flex-col items-center justify-between gap-3 border-t border-border pt-5 sm:flex-row">
         <p className="text-xs text-muted-foreground">
-          Sem foto por perto? Teste o efeito agora mesmo.
+          Jogue tomates no maioral do pedaço.
         </p>
         <button
           type="button"

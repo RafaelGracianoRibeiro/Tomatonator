@@ -6,13 +6,16 @@ import {
   renderTomatoFrame,
 } from '../engine/tomatoAnimation'
 import type { ExportFormat } from '../engine/exporter'
+import type { TomatoArtStyleId } from '../engine/tomatoStyles'
 import { cn } from '../lib/cn'
 
 interface ResultPlayerProps {
   image: HTMLImageElement
   seed: number
+  artStyle: TomatoArtStyleId
   restartToken: number
   isMuted: boolean
+  includeAudioInVideo: boolean
   isAutoplayBlocked: boolean
   exportingFormat: ExportFormat | null
   exportProgress: number
@@ -22,8 +25,10 @@ interface ResultPlayerProps {
 export function ResultPlayer({
   image,
   seed,
+  artStyle,
   restartToken,
   isMuted,
+  includeAudioInVideo,
   isAutoplayBlocked,
   exportingFormat,
   exportProgress,
@@ -31,6 +36,11 @@ export function ResultPlayer({
 }: ResultPlayerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const progressBarRef = useRef<HTMLDivElement>(null)
+  const artStyleRef = useRef<TomatoArtStyleId>(artStyle)
+
+  useEffect(() => {
+    artStyleRef.current = artStyle
+  }, [artStyle])
 
   const { width, height } = computeCanvasDimensions(
     image.naturalWidth,
@@ -49,7 +59,15 @@ export function ResultPlayer({
 
     const render = (now: number) => {
       const elapsed = now - startTime
-      renderTomatoFrame(ctx, image, width, height, elapsed, seed)
+      renderTomatoFrame(
+        ctx,
+        image,
+        width,
+        height,
+        elapsed,
+        seed,
+        artStyleRef.current,
+      )
 
       if (progressBarRef.current) {
         const pct = ((elapsed % LOOP_DURATION_MS) / LOOP_DURATION_MS) * 100
@@ -76,7 +94,7 @@ export function ResultPlayer({
           {isMuted ? (
             <>
               <VolumeX className="h-3.5 w-3.5" strokeWidth={1.6} />
-              Áudio silenciado
+              Vaia desligada
             </>
           ) : isAutoplayBlocked ? (
             <>
@@ -141,7 +159,9 @@ export function ResultPlayer({
             <p className="text-sm font-medium text-foreground">
               {exportingFormat === 'gif'
                 ? 'Gerando GIF animado...'
-                : 'Gravando vídeo com vaia...'}
+                : includeAudioInVideo
+                  ? 'Gravando vídeo com vaia...'
+                  : 'Gravando vídeo...'}
             </p>
             <p className="mt-1 text-xs tabular-nums text-muted-foreground">
               {exportPct}%

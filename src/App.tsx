@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle, Moon, Sun } from 'lucide-react'
 import { UploadZone } from './components/UploadZone'
 import { ResultPlayer } from './components/ResultPlayer'
 import { ActionBar } from './components/ActionBar'
 import { TomatoIcon } from './components/TomatoIcon'
+import { TomatoStyleSelector } from './components/TomatoStyleSelector'
 import { useBooAudio } from './hooks/useBooAudio'
 import { useTheme } from './hooks/useTheme'
 import {
@@ -12,6 +13,12 @@ import {
   triggerDownload,
   type ExportFormat,
 } from './engine/exporter'
+import {
+  DEFAULT_TOMATO_STYLE,
+  TOMATO_STYLE_STORAGE_KEY,
+  isTomatoArtStyleId,
+  type TomatoArtStyleId,
+} from './engine/tomatoStyles'
 
 interface LoadedPhoto {
   image: HTMLImageElement
@@ -28,17 +35,40 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   })
 }
 
+function getInitialTomatoStyle(): TomatoArtStyleId {
+  if (typeof window === 'undefined') return DEFAULT_TOMATO_STYLE
+  try {
+    const saved = window.localStorage.getItem(TOMATO_STYLE_STORAGE_KEY)
+    if (isTomatoArtStyleId(saved)) return saved
+  } catch {
+    // ignore storage access issues
+  }
+  return DEFAULT_TOMATO_STYLE
+}
+
 export default function App() {
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null)
   const [isLoadingPhoto, setIsLoadingPhoto] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [seed, setSeed] = useState(() => 42)
   const [restartToken, setRestartToken] = useState(0)
+  const [artStyle, setArtStyle] = useState<TomatoArtStyleId>(
+    getInitialTomatoStyle,
+  )
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TOMATO_STYLE_STORAGE_KEY, artStyle)
+    } catch {
+      // ignore storage write issues
+    }
+  }, [artStyle])
 
   const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(
     null,
   )
   const [exportProgress, setExportProgress] = useState(0)
+  const [includeAudioInVideo, setIncludeAudioInVideo] = useState(false)
 
   const audio = useBooAudio(photo !== null)
   const { theme, toggleTheme } = useTheme()
@@ -118,8 +148,13 @@ export default function App() {
     setExportProgress(0)
 
     try {
-      const blob = await exportAnimatedGif(photo.image, seed, setExportProgress)
-      triggerDownload(blob, `${photo.name}.gif`)
+      const blob = await exportAnimatedGif(
+        photo.image,
+        seed,
+        artStyle,
+        setExportProgress,
+      )
+      triggerDownload(blob, 'TomaTomate.gif')
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Não foi possível gerar o GIF.',
@@ -128,7 +163,7 @@ export default function App() {
       setExportingFormat(null)
       setExportProgress(0)
     }
-  }, [photo, seed, exportingFormat])
+  }, [photo, seed, artStyle, exportingFormat])
 
   const handleDownloadWebm = useCallback(async () => {
     if (!photo || exportingFormat) return
@@ -140,10 +175,11 @@ export default function App() {
       const blob = await exportWebmVideo(
         photo.image,
         seed,
-        !audio.isMuted,
+        includeAudioInVideo,
+        artStyle,
         setExportProgress,
       )
-      triggerDownload(blob, `${photo.name}.webm`)
+      triggerDownload(blob, 'TomaTomate.webm')
     } catch (err) {
       setError(
         err instanceof Error
@@ -154,14 +190,14 @@ export default function App() {
       setExportingFormat(null)
       setExportProgress(0)
     }
-  }, [photo, seed, exportingFormat, audio.isMuted])
+  }, [photo, seed, artStyle, exportingFormat, includeAudioInVideo])
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground transition-colors duration-150">
       <header className="bg-surface">
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <TomatoIcon className="h-5 w-5 shrink-0" />
+            <TomatoIcon className="h-8 w-8 shrink-0" />
             <span className="text-base font-semibold tracking-tight text-foreground">
               TomaTomate
             </span>
@@ -197,11 +233,12 @@ export default function App() {
           <div className="space-y-8">
             <div className="space-y-2">
               <h1 className="text-2xl font-semibold leading-tight tracking-tight text-foreground sm:text-3xl">
-                Jogue tomates em qualquer foto.
+                Jogue tomates em qualquer um.
               </h1>
               <p className="max-w-[58ch] text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Envie uma imagem e receba na hora um loop animado com tomates
-                esmagados e som de vaia — pronto para assistir ou baixar.
+                Desabafe sua raiva jogando tomates em quem você quiser. O
+                processamento é feito 100% no navegador, garantindo sua
+                privacidade.
               </p>
             </div>
 
@@ -217,12 +254,20 @@ export default function App() {
             <ResultPlayer
               image={photo.image}
               seed={seed}
+              artStyle={artStyle}
               restartToken={restartToken}
               isMuted={audio.isMuted}
+              includeAudioInVideo={includeAudioInVideo}
               isAutoplayBlocked={audio.isAutoplayBlocked}
               exportingFormat={exportingFormat}
               exportProgress={exportProgress}
               onUnlockAudio={() => void audio.unlockAndPlay()}
+            />
+
+            <TomatoStyleSelector
+              value={artStyle}
+              disabled={exportingFormat !== null}
+              onChange={setArtStyle}
             />
 
             {error && (
@@ -240,9 +285,13 @@ export default function App() {
 
             <ActionBar
               isMuted={audio.isMuted}
+              includeAudioInVideo={includeAudioInVideo}
               exportingFormat={exportingFormat}
               onDownloadGif={() => void handleDownloadGif()}
               onDownloadWebm={() => void handleDownloadWebm()}
+              onToggleIncludeAudioInVideo={() =>
+                setIncludeAudioInVideo((prev) => !prev)
+              }
               onRestart={handleRestart}
               onToggleMute={audio.toggleMute}
               onChangePhoto={clearCurrentPhoto}
