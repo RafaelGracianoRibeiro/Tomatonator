@@ -589,119 +589,182 @@ function canvasToWebpBlob(
   })
 }
 
+const STICKER_CORNER_RADIUS = 40
+
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.lineTo(x + w - r, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r)
+  ctx.lineTo(x + w, y + h - r)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+  ctx.lineTo(x + r, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+  ctx.lineTo(x, y + r)
+  ctx.quadraticCurveTo(x, y, x + r, y)
+  ctx.closePath()
+}
+
 export async function exportStickerWebp(
   image: HTMLImageElement,
   seed: number,
   style: TomatoArtStyleId = DEFAULT_TOMATO_STYLE,
   onProgress?: (progress: number) => void,
 ): Promise<Blob> {
-  // Fit image inside 512x512 preserving aspect ratio (transparent padding, zero distortion)
-  const { width: drawW, height: drawH } = computeCanvasDimensions(
-    image.naturalWidth,
-    image.naturalHeight,
-    STICKER_SIZE,
-  )
-  const offsetX = Math.round((STICKER_SIZE - drawW) / 2)
-  const offsetY = Math.round((STICKER_SIZE - drawH) / 2)
+  const natW = image.naturalWidth || STICKER_SIZE
+  const natH = image.naturalHeight || STICKER_SIZE
 
-  const photoCanvas = document.createElement('canvas')
-  photoCanvas.width = drawW
-  photoCanvas.height = drawH
-  const photoCtx = photoCanvas.getContext('2d')
+  // Centered square cover crop — fills 512x512 completely with zero letterbox bars
+  const sourceSide = Math.min(natW, natH)
+  const sourceX = Math.round((natW - sourceSide) / 2)
+  const sourceY = Math.round((natH - sourceSide) / 2)
+
+  const croppedPhotoCanvas = document.createElement('canvas')
+  croppedPhotoCanvas.width = STICKER_SIZE
+  croppedPhotoCanvas.height = STICKER_SIZE
+  const croppedPhotoCtx = croppedPhotoCanvas.getContext('2d')
+
+  const workCanvas = document.createElement('canvas')
+  workCanvas.width = STICKER_SIZE
+  workCanvas.height = STICKER_SIZE
+  const workCtx = workCanvas.getContext('2d')
 
   const stickerCanvas = document.createElement('canvas')
   stickerCanvas.width = STICKER_SIZE
   stickerCanvas.height = STICKER_SIZE
   const stickerCtx = stickerCanvas.getContext('2d')
 
-  if (!photoCtx || !stickerCtx) {
-    throw new Error(
-      'Não foi possível inicializar o canvas para gerar a figurinha WebP.',
-    )
-  }
-
-  const drawFrameAt = (elapsedMs: number) => {
-    renderTomatoFrame(photoCtx, image, drawW, drawH, elapsedMs, seed, style)
-    stickerCtx.clearRect(0, 0, STICKER_SIZE, STICKER_SIZE)
-    stickerCtx.drawImage(photoCanvas, offsetX, offsetY, drawW, drawH)
-  }
-
-  // Probe WebP support in the current browser
-  drawFrameAt(2650)
-  const probeBlob = await canvasToWebpBlob(stickerCanvas, 0.8)
-  if (!probeBlob) {
-    throw new Error(
-      'Seu navegador não suporta exportação de figurinhas no formato WebP.',
-    )
-  }
-
-  // 1. Try animated WebP (512x512, <= 500 KB WhatsApp animated sticker limit)
-  const fps = 8
-  const frameDelayMs = Math.round(1000 / fps)
-  const totalFrames = Math.ceil(LOOP_DURATION_MS / frameDelayMs)
-  const qualitySteps = [0.65, 0.45, 0.3]
-
-  for (let pass = 0; pass < qualitySteps.length; pass++) {
-    const quality = qualitySteps[pass]
-    const extractedFrames: ExtractedWebpFrame[] = []
-    let canMux = true
-
-    for (let f = 0; f < totalFrames; f++) {
-      drawFrameAt(f * frameDelayMs)
-      const frameBlob = await canvasToWebpBlob(stickerCanvas, quality)
-      if (!frameBlob) {
-        canMux = false
-        break
-      }
-      const bytes = new Uint8Array(await frameBlob.arrayBuffer())
-      const extracted = extractWebpFrameChunks(bytes)
-      if (!extracted) {
-        canMux = false
-        break
-      }
-      extractedFrames.push(extracted)
-
-      if (onProgress) {
-        const passWeight = pass === 0 ? 0.85 : 0.1
-        const passBase = pass === 0 ? 0 : 0.85 + (pass - 1) * 0.05
-        onProgress(
-          Math.min(0.96, passBase + ((f + 1) / totalFrames) * passWeight),
-        )
-      }
-
-      if (f % 4 === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 0))
-      }
+    if (!croppedPhotoCtx || !workCtx || !stickerCtx) {
+      throw new Error(
+        'Não foi possível inicializar o canvas para gerar a figurinha WebP.',
+      )
     }
 
-    if (!canMux) break
-
-    const muxed = muxAnimatedWebp(
-      extractedFrames,
+    croppedPhotoCtx.imageSmoothingEnabled = true
+    croppedPhotoCtx.clearRect(0, 0, STICKER_SIZE, STICKER_SIZE)
+    croppedPhotoCtx.drawImage(
+      image,
+      sourceX,
+      sourceY,
+      sourceSide,
+      sourceSide,
+      0,
+      0,
       STICKER_SIZE,
       STICKER_SIZE,
-      frameDelayMs,
     )
-    if (muxed.byteLength <= WHATSAPP_ANIMATED_MAX_BYTES) {
-      onProgress?.(1)
-      return new Blob([muxed.slice().buffer], { type: 'image/webp' })
+
+    const drawFrameAt = (elapsedMs: number) => {
+      renderTomatoFrame(
+        workCtx,
+        croppedPhotoCanvas,
+        STICKER_SIZE,
+        STICKER_SIZE,
+        elapsedMs,
+        seed,
+        style,
+      )
+
+      // Clean transparent 512x512 canvas with subtle rounded sticker corners
+      stickerCtx.clearRect(0, 0, STICKER_SIZE, STICKER_SIZE)
+      stickerCtx.save()
+      traceRoundedRect(
+        stickerCtx,
+        0,
+        0,
+        STICKER_SIZE,
+        STICKER_SIZE,
+        STICKER_CORNER_RADIUS,
+      )
+      stickerCtx.clip()
+      stickerCtx.imageSmoothingEnabled = style !== 'pixel'
+      stickerCtx.drawImage(workCanvas, 0, 0, STICKER_SIZE, STICKER_SIZE)
+      stickerCtx.restore()
     }
-  }
 
-  // 2. Clean fallback to static 512x512 WebP (peak splat frame, <= 100 KB target)
-  drawFrameAt(2650)
-  const staticQualities = [0.86, 0.72, 0.56, 0.42, 0.28]
-  let bestBlob: Blob = probeBlob
-
-  for (const q of staticQualities) {
-    const candidate = await canvasToWebpBlob(stickerCanvas, q)
-    if (!candidate) continue
-    bestBlob = candidate
-    if (candidate.size <= WHATSAPP_STATIC_MAX_BYTES) {
-      break
+    // Probe WebP support in the current browser
+    drawFrameAt(2650)
+    const probeBlob = await canvasToWebpBlob(stickerCanvas, 0.8)
+    if (!probeBlob) {
+      throw new Error(
+        'Seu navegador não suporta exportação de figurinhas no formato WebP.',
+      )
     }
-  }
 
-  onProgress?.(1)
-  return bestBlob
-}
+    // 1. Try animated WebP (512x512, <= 500 KB WhatsApp animated sticker limit)
+    const fps = 8
+    const frameDelayMs = Math.round(1000 / fps)
+    const totalFrames = Math.ceil(LOOP_DURATION_MS / frameDelayMs)
+    const qualitySteps = [0.65, 0.45, 0.3]
+
+    for (let pass = 0; pass < qualitySteps.length; pass++) {
+      const quality = qualitySteps[pass]
+      const extractedFrames: ExtractedWebpFrame[] = []
+      let canMux = true
+
+      for (let f = 0; f < totalFrames; f++) {
+        drawFrameAt(f * frameDelayMs)
+        const frameBlob = await canvasToWebpBlob(stickerCanvas, quality)
+        if (!frameBlob) {
+          canMux = false
+          break
+        }
+        const bytes = new Uint8Array(await frameBlob.arrayBuffer())
+        const extracted = extractWebpFrameChunks(bytes)
+        if (!extracted) {
+          canMux = false
+          break
+        }
+        extractedFrames.push(extracted)
+
+        if (onProgress) {
+          const passWeight = pass === 0 ? 0.85 : 0.1
+          const passBase = pass === 0 ? 0 : 0.85 + (pass - 1) * 0.05
+          onProgress(
+            Math.min(0.96, passBase + ((f + 1) / totalFrames) * passWeight),
+          )
+        }
+
+        if (f % 4 === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        }
+      }
+
+      if (!canMux) break
+
+      const muxed = muxAnimatedWebp(
+        extractedFrames,
+        STICKER_SIZE,
+        STICKER_SIZE,
+        frameDelayMs,
+      )
+      if (muxed.byteLength <= WHATSAPP_ANIMATED_MAX_BYTES) {
+        onProgress?.(1)
+        return new Blob([muxed.slice().buffer], { type: 'image/webp' })
+      }
+    }
+
+    // 2. Clean fallback to static 512x512 WebP (peak splat frame, <= 100 KB target)
+    drawFrameAt(2650)
+    const staticQualities = [0.86, 0.72, 0.56, 0.42, 0.28]
+    let bestBlob: Blob = probeBlob
+
+    for (const q of staticQualities) {
+      const candidate = await canvasToWebpBlob(stickerCanvas, q)
+      if (!candidate) continue
+      bestBlob = candidate
+      if (candidate.size <= WHATSAPP_STATIC_MAX_BYTES) {
+        break
+      }
+    }
+
+    onProgress?.(1)
+    return bestBlob
+  }

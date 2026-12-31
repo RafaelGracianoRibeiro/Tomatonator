@@ -123,7 +123,7 @@ function getTomatoSequence(seed: number): TomatoRenderEvent[] {
 
 export function renderTomatoFrame(
   ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
+  image: HTMLImageElement | HTMLCanvasElement,
   width: number,
   height: number,
   elapsedMs: number,
