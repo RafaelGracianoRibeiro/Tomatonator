@@ -32,7 +32,7 @@ export function ActionBar({
 
   const secondaryBtn = cn(
     'inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3.5 text-sm font-medium text-foreground transition-colors duration-150',
-    'hover:bg-surface-subtle active:bg-border/60 disabled:pointer-events-none disabled:opacity-50',
+    'hover:border-border-strong hover:bg-surface-subtle active:bg-border/60 disabled:pointer-events-none disabled:opacity-50',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background',
   )
 

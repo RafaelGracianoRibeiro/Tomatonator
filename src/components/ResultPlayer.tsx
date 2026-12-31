@@ -92,7 +92,7 @@ export function ResultPlayer({
         </span>
       </div>
 
-      <div className="relative overflow-hidden rounded-xl border border-border bg-surface-subtle">
+      <div className="neon-preview-frame relative overflow-hidden rounded-xl border border-border bg-surface-subtle transition-shadow duration-150">
         <canvas
           ref={canvasRef}
           width={width}

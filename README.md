@@ -1,4 +1,4 @@
-# Vaia de Tomate
+# TomaTomate
 
 Aplicação web minimalista para criação instantânea de memes: envie qualquer foto e receba na hora um **loop animado em `<canvas>`** com tomates sendo arremessados, esmagados e escorrendo sobre ela, acompanhado de um **som de vaia**.
 
@@ -22,7 +22,10 @@ Aplicação web minimalista para criação instantânea de memes: envie qualquer
 │   ├── DESIGN_RULES.md       # Diretrizes visuais minimalistas
 │   └── SKILLS.md             # Skill local de auditoria de UI
 ├── public/
-│   └── audio/                # Opcional: coloque aqui um arquivo vaia.mp3
+│   ├── audio/                # Opcional: coloque aqui um arquivo vaia.mp3
+│   ├── examples/
+│   │   └── gato-exemplo.jpg  # Foto de exemplo padrão
+│   └── favicon.svg           # Ícone vetorial de tomate
 ├── src/
 │   ├── components/
 │   │   ├── ActionBar.tsx     # Baixar GIF/WebM, Reiniciar, Mudo e Trocar foto
@@ -30,7 +33,6 @@ Aplicação web minimalista para criação instantânea de memes: envie qualquer
 │   │   └── UploadZone.tsx    # Drag-and-drop, seletor e foto de exemplo
 │   ├── engine/
 │   │   ├── exporter.ts       # Exportação em GIF e WebM
-│   │   ├── samplePhoto.ts    # Foto de exemplo gerada offline
 │   │   └── tomatoAnimation.ts # Loop de voo, splat, respingos e escorrido
 │   ├── hooks/
 │   │   └── useBooAudio.ts    # Controle de áudio, autoplay e fallback sintetizado

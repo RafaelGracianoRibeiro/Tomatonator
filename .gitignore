@@ -24,6 +24,9 @@ lerna-debug.log*
 # Deployment
 .vercel/
 
+# Playwright artifacts
+.playwright-mcp/
+
 # Editor / OS
 .vscode/*
 !.vscode/extensions.json

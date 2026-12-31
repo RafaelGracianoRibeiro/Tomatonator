@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Moon, Sun } from 'lucide-react'
 import { UploadZone } from './components/UploadZone'
 import { ResultPlayer } from './components/ResultPlayer'
 import { ActionBar } from './components/ActionBar'
+import { TomatoIcon } from './components/TomatoIcon'
 import { useBooAudio } from './hooks/useBooAudio'
-import { createSamplePhotoDataUrl } from './engine/samplePhoto'
+import { useTheme } from './hooks/useTheme'
 import {
   exportAnimatedGif,
   exportWebmVideo,
@@ -40,6 +41,7 @@ export default function App() {
   const [exportProgress, setExportProgress] = useState(0)
 
   const audio = useBooAudio(photo !== null)
+  const { theme, toggleTheme } = useTheme()
 
   const clearCurrentPhoto = useCallback(() => {
     setPhoto((prev) => {
@@ -69,7 +71,7 @@ export default function App() {
         if (prev?.objectUrl) URL.revokeObjectURL(prev.objectUrl)
         return {
           image,
-          name: file.name.replace(/\.[^/.]+$/, '') || 'vaia-de-tomate',
+          name: file.name.replace(/\.[^/.]+$/, '') || 'tomatomate-result',
           objectUrl,
         }
       })
@@ -90,11 +92,10 @@ export default function App() {
     setIsLoadingPhoto(true)
 
     try {
-      const dataUrl = createSamplePhotoDataUrl()
-      const image = await loadImageElement(dataUrl)
+      const image = await loadImageElement('/examples/gato-exemplo.jpg')
       setPhoto((prev) => {
         if (prev?.objectUrl) URL.revokeObjectURL(prev.objectUrl)
-        return { image, name: 'exemplo-vaia-de-tomate' }
+        return { image, name: 'tomatomate-result' }
       })
       setSeed(42)
       setRestartToken((n) => n + 1)
@@ -118,7 +119,7 @@ export default function App() {
 
     try {
       const blob = await exportAnimatedGif(photo.image, seed, setExportProgress)
-      triggerDownload(blob, `${photo.name}-vaia.gif`)
+      triggerDownload(blob, `${photo.name}.gif`)
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Não foi possível gerar o GIF.',
@@ -142,7 +143,7 @@ export default function App() {
         !audio.isMuted,
         setExportProgress,
       )
-      triggerDownload(blob, `${photo.name}-vaia.webm`)
+      triggerDownload(blob, `${photo.name}.webm`)
     } catch (err) {
       setError(
         err instanceof Error
@@ -156,22 +157,39 @@ export default function App() {
   }, [photo, seed, exportingFormat, audio.isMuted])
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="border-b border-border bg-surface">
+    <div className="flex min-h-dvh flex-col bg-background text-foreground transition-colors duration-150">
+      <header className="bg-surface">
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span
-              className="inline-block h-2.5 w-2.5 rounded-full bg-accent"
-              aria-hidden
-            />
+            <TomatoIcon className="h-5 w-5 shrink-0" />
             <span className="text-base font-semibold tracking-tight text-foreground">
-              Vaia de Tomate
+              TomaTomate
             </span>
           </div>
-          <span className="text-xs text-muted-foreground">
-            100% no navegador
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted-foreground">
+              100% no navegador
+            </span>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={
+                theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'
+              }
+              title={
+                theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'
+              }
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:bg-surface-subtle hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4" strokeWidth={1.6} />
+              ) : (
+                <Moon className="h-4 w-4" strokeWidth={1.6} />
+              )}
+            </button>
+          </div>
         </div>
+        <div className="neon-divider" aria-hidden="true" />
       </header>
 
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-4 py-8 sm:px-6 sm:py-12">
@@ -233,7 +251,8 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-border">
+      <footer>
+        <div className="neon-divider" aria-hidden="true" />
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between px-4 py-4 text-xs text-muted-foreground sm:px-6">
           <span>Nenhuma foto é enviada para servidores.</span>
           <span className="tabular-nums">GIF · WebM</span>
